@@ -1,70 +1,88 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PDF Signer</title>
-  <link rel="stylesheet" href="./css/styles.css" />
-</head>
-<body>
-  <header>
-    <h1>PDF Signer</h1>
-    <p>Overlay a signature image onto a PDF. Everything runs in the browser.</p>
-  </header>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PDF Signer</title>
+    <link rel="stylesheet" href="./css/styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>PDF Signer</h1>
+      <p>
+        Overlay a signature image onto a PDF. Everything runs in the browser.
+      </p>
+    </header>
 
-  <div class="toolbar">
-    <input type="file" id="pdfInput" accept=".pdf" />
-    <button id="prevPage" disabled>Prev</button>
-    <span id="pageInfo">No PDF loaded</span>
-    <button id="nextPage" disabled>Next</button>
-    <button id="clearSelection" disabled>Clear selection</button>
-    <button id="signBtn" class="primary" disabled>Sign selected area</button>
-    <button id="downloadBtn" class="primary" disabled>Download signed PDF</button>
-  </div>
+    <div class="toolbar">
+      <input type="file" id="pdfInput" accept=".pdf" />
+      <button id="prevPage" disabled>Prev</button>
+      <span id="pageInfo">No PDF loaded</span>
+      <button id="nextPage" disabled>Next</button>
+      <button id="clearSelection" disabled>Clear selection</button>
+      <button id="signBtn" class="primary" disabled>Sign selected area</button>
+      <button id="downloadBtn" class="primary" disabled>
+        Download signed PDF
+      </button>
+    </div>
 
-  <div class="viewer">
-    <canvas id="pdfCanvas"></canvas>
-    <canvas id="overlayCanvas"></canvas>
-  </div>
+    <div class="viewer">
+      <canvas id="pdfCanvas"></canvas>
+      <canvas id="overlayCanvas"></canvas>
+    </div>
 
-  <div id="sigModal" class="modal">
-    <div class="modal-content">
-      <h2>Create or choose a signature</h2>
-      <div class="sig-tabs">
-        <button id="tabDraw" class="tab active">Draw</button>
-        <button id="tabType" class="tab">Type</button>
-      </div>
+    <div id="sigModal" class="modal">
+      <div class="modal-content">
+        <h2>Create or choose a signature</h2>
+        <div class="sig-tabs">
+          <button id="tabDraw" class="tab active">Draw</button>
+          <button id="tabType" class="tab">Type</button>
+        </div>
 
-      <div id="drawPanel">
-        <canvas id="drawCanvas" class="sig-canvas" width="600" height="200"></canvas>
-        <div class="panel-actions">
-          <button id="clearDraw">Clear drawing</button>
+        <div id="drawPanel">
+          <canvas
+            id="drawCanvas"
+            class="sig-canvas"
+            width="600"
+            height="200"
+          ></canvas>
+          <div class="panel-actions">
+            <button id="clearDraw">Clear drawing</button>
+          </div>
+        </div>
+
+        <div id="typePanel" class="hidden">
+          <input type="text" id="typeInput" placeholder="Type your name" />
+          <canvas
+            id="typeCanvas"
+            class="sig-canvas"
+            width="600"
+            height="200"
+          ></canvas>
+        </div>
+
+        <h3>Saved for this session</h3>
+        <div id="savedList"></div>
+
+        <div class="modal-actions">
+          <input
+            type="text"
+            id="sigName"
+            placeholder="Signature name (optional)"
+          />
+          <button id="saveSig">Save signature</button>
+          <button id="useSelectedSig" class="primary">Use signature</button>
+          <button id="closeModal">Cancel</button>
         </div>
       </div>
-
-      <div id="typePanel" class="hidden">
-        <input type="text" id="typeInput" placeholder="Type your name" />
-        <canvas id="typeCanvas" class="sig-canvas" width="600" height="200"></canvas>
-      </div>
-
-      <h3>Saved for this session</h3>
-      <div id="savedList"></div>
-
-      <div class="modal-actions">
-        <input type="text" id="sigName" placeholder="Signature name (optional)" />
-        <button id="saveSig">Save signature</button>
-        <button id="useSelectedSig" class="primary">Use signature</button>
-        <button id="closeModal">Cancel</button>
-      </div>
     </div>
-  </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script>
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  </script>
-  <script type="module" src="./js/app.js"></script>
-</body>
+    <script src="./js/vendor/pdf-lib.min.js"></script>
+    <script src="./js/vendor/pdf.min.js"></script>
+    <script>
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "./js/vendor/pdf.worker.min.js";
+    </script>
+    <script type="module" src="./js/app.js"></script>
+  </body>
 </html>

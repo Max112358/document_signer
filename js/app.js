@@ -1,19 +1,19 @@
-import { openPdf, renderPage, buildSignedPdf } from './pdf.js';
-import { requestSignature } from './signature.js';
-import { fitImage, downloadBlob } from './utils.js';
-import { RENDER_SCALE } from './constants.js';
+import { openPdf, renderPage, buildSignedPdf } from "./pdf.js";
+import { requestSignature } from "./signature.js";
+import { fitImage, downloadBlob } from "./utils.js";
+import { RENDER_SCALE } from "./constants.js";
 
-const pdfInput = document.getElementById('pdfInput');
-const prevPage = document.getElementById('prevPage');
-const nextPage = document.getElementById('nextPage');
-const pageInfo = document.getElementById('pageInfo');
-const clearSelectionBtn = document.getElementById('clearSelection');
-const signBtn = document.getElementById('signBtn');
-const downloadBtn = document.getElementById('downloadBtn');
+const pdfInput = document.getElementById("pdfInput");
+const prevPage = document.getElementById("prevPage");
+const nextPage = document.getElementById("nextPage");
+const pageInfo = document.getElementById("pageInfo");
+const clearSelectionBtn = document.getElementById("clearSelection");
+const signBtn = document.getElementById("signBtn");
+const downloadBtn = document.getElementById("downloadBtn");
 
-const pdfCanvas = document.getElementById('pdfCanvas');
-const overlayCanvas = document.getElementById('overlayCanvas');
-const overlayCtx = overlayCanvas.getContext('2d');
+const pdfCanvas = document.getElementById("pdfCanvas");
+const overlayCanvas = document.getElementById("overlayCanvas");
+const overlayCtx = overlayCanvas.getContext("2d");
 
 let pdfDoc = null;
 let pdfBytes = null;
@@ -41,10 +41,11 @@ function updatePageButtons() {
 function toPdfRect(canvasRect) {
   return {
     x: canvasRect.x / RENDER_SCALE,
-    y: (pagePdfHeight * RENDER_SCALE - (canvasRect.y + canvasRect.h))
-      / RENDER_SCALE,
+    y:
+      (pagePdfHeight * RENDER_SCALE - (canvasRect.y + canvasRect.h)) /
+      RENDER_SCALE,
     w: canvasRect.w / RENDER_SCALE,
-    h: canvasRect.h / RENDER_SCALE
+    h: canvasRect.h / RENDER_SCALE,
   };
 }
 
@@ -52,13 +53,13 @@ function getOverlayPos(e) {
   const rect = overlayCanvas.getBoundingClientRect();
   return {
     x: (e.clientX - rect.left) * (overlayCanvas.width / rect.width),
-    y: (e.clientY - rect.top) * (overlayCanvas.height / rect.height)
+    y: (e.clientY - rect.top) * (overlayCanvas.height / rect.height),
   };
 }
 
 function drawSelection(ctx, rect) {
-  ctx.fillStyle = 'rgba(37, 99, 235, 0.15)';
-  ctx.strokeStyle = '#2563eb';
+  ctx.fillStyle = "rgba(96, 165, 250, 0.2)";
+  ctx.strokeStyle = "#60a5fa";
   ctx.lineWidth = 2;
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
   ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
@@ -67,7 +68,7 @@ function drawSelection(ctx, rect) {
 function renderOverlay() {
   overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
 
-  for (const pl of placements.filter(p => p.page === currentPage)) {
+  for (const pl of placements.filter((p) => p.page === currentPage)) {
     const img = new Image();
     img.onload = () => {
       overlayCtx.drawImage(img, pl.x, pl.y, pl.w, pl.h);
@@ -111,12 +112,16 @@ function placeSignature(dataUrl) {
   img.onload = () => {
     const pdfRect = toPdfRect(selection);
     const pixelFit = fitImage(
-      img.naturalWidth, img.naturalHeight,
-      selection.w, selection.h
+      img.naturalWidth,
+      img.naturalHeight,
+      selection.w,
+      selection.h,
     );
     const pdfFit = fitImage(
-      img.naturalWidth, img.naturalHeight,
-      pdfRect.w, pdfRect.h
+      img.naturalWidth,
+      img.naturalHeight,
+      pdfRect.w,
+      pdfRect.h,
     );
 
     placements.push({
@@ -130,8 +135,8 @@ function placeSignature(dataUrl) {
         x: pdfRect.x + pdfFit.x,
         y: pdfRect.y + pdfFit.y,
         w: pdfFit.w,
-        h: pdfFit.h
-      }
+        h: pdfFit.h,
+      },
     });
 
     selection = null;
@@ -146,9 +151,13 @@ function startSelect(e) {
   e.preventDefault();
   const p = getOverlayPos(e);
 
-  if (selection &&
-      p.x >= selection.x && p.x <= selection.x + selection.w &&
-      p.y >= selection.y && p.y <= selection.y + selection.h) {
+  if (
+    selection &&
+    p.x >= selection.x &&
+    p.x <= selection.x + selection.w &&
+    p.y >= selection.y &&
+    p.y <= selection.y + selection.h
+  ) {
     openSignModal();
     return;
   }
@@ -168,7 +177,7 @@ function moveSelect(e) {
     x: Math.min(selectionStart.x, p.x),
     y: Math.min(selectionStart.y, p.y),
     w: Math.abs(p.x - selectionStart.x),
-    h: Math.abs(p.y - selectionStart.y)
+    h: Math.abs(p.y - selectionStart.y),
   };
 
   renderOverlay();
@@ -188,19 +197,19 @@ function endSelect() {
   updateUI();
 }
 
-overlayCanvas.addEventListener('pointerdown', startSelect);
-overlayCanvas.addEventListener('pointermove', moveSelect);
-overlayCanvas.addEventListener('pointerup', endSelect);
+overlayCanvas.addEventListener("pointerdown", startSelect);
+overlayCanvas.addEventListener("pointermove", moveSelect);
+overlayCanvas.addEventListener("pointerup", endSelect);
 
-clearSelectionBtn.addEventListener('click', () => {
+clearSelectionBtn.addEventListener("click", () => {
   selection = null;
   renderOverlay();
   updateUI();
 });
 
-signBtn.addEventListener('click', openSignModal);
+signBtn.addEventListener("click", openSignModal);
 
-prevPage.addEventListener('click', async () => {
+prevPage.addEventListener("click", async () => {
   if (currentPage > 1) {
     currentPage--;
     await renderCurrentPage();
@@ -208,7 +217,7 @@ prevPage.addEventListener('click', async () => {
   }
 });
 
-nextPage.addEventListener('click', async () => {
+nextPage.addEventListener("click", async () => {
   if (currentPage < numPages) {
     currentPage++;
     await renderCurrentPage();
@@ -216,7 +225,7 @@ nextPage.addEventListener('click', async () => {
   }
 });
 
-pdfInput.addEventListener('change', async (e) => {
+pdfInput.addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
 
@@ -233,19 +242,19 @@ pdfInput.addEventListener('change', async (e) => {
     updateUI();
     updatePageButtons();
   } catch (err) {
-    alert('Could not load PDF: ' + err.message);
+    alert("Could not load PDF: " + err.message);
   }
 });
 
-downloadBtn.addEventListener('click', async () => {
+downloadBtn.addEventListener("click", async () => {
   if (!pdfBytes || placements.length === 0) return;
 
   try {
     const bytes = await buildSignedPdf(pdfBytes, placements);
-    const blob = new Blob([bytes], { type: 'application/pdf' });
-    downloadBlob(blob, 'signed.pdf');
+    const blob = new Blob([bytes], { type: "application/pdf" });
+    downloadBlob(blob, "signed.pdf");
   } catch (err) {
-    alert('Could not build PDF: ' + err.message);
+    alert("Could not build PDF: " + err.message);
   }
 });
 

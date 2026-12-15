@@ -1,12 +1,14 @@
-import { RENDER_SCALE } from './constants.js';
-import { dataUrlToBytes } from './utils.js';
+import { RENDER_SCALE } from "./constants.js";
+import { dataUrlToBytes } from "./utils.js";
 
 const pdfjsLib = window.pdfjsLib;
 const PDFLib = window.PDFLib;
 
 export async function openPdf(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  // Pass a copy to PDF.js so the original bytes stay intact for pdf-lib.
+  const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
 
   return { bytes, pdf, numPages: pdf.numPages };
 }
@@ -18,13 +20,14 @@ export async function renderPage(pdfDoc, pageNum, canvas) {
   canvas.width = viewport.width;
   canvas.height = viewport.height;
 
-  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  await page.render({ canvasContext: canvas.getContext("2d"), viewport })
+    .promise;
 
   return {
     pdfWidth: viewport.width / RENDER_SCALE,
     pdfHeight: viewport.height / RENDER_SCALE,
     canvasWidth: viewport.width,
-    canvasHeight: viewport.height
+    canvasHeight: viewport.height,
   };
 }
 
@@ -48,7 +51,7 @@ export async function buildSignedPdf(bytes, placements) {
       x: pl.pdf.x,
       y: pl.pdf.y,
       width: pl.pdf.w,
-      height: pl.pdf.h
+      height: pl.pdf.h,
     });
   }
 
