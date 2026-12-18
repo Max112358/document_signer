@@ -1,10 +1,8 @@
 import { defineConfig } from "vite";
-import { viteCommonjs } from "@originjs/vite-plugin-commonjs";
 import { resolve } from "path";
 
 export default defineConfig({
-  base: "/pdf-signer/",
-  plugins: [viteCommonjs()],
+  base: "./",
   resolve: {
     alias: {
       "@": resolve(__dirname, "./src"),

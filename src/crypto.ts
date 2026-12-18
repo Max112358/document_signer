@@ -1,5 +1,5 @@
 import forge from "node-forge";
-import type { CryptoIdentity, SignatureRecord } from "./types";
+import type { CryptoIdentity } from "./types";
 
 export async function generateIdentity(
   username: string,
@@ -60,8 +60,6 @@ export function createPdfSigner(identity: CryptoIdentity) {
       authenticatedAttributes: [
         { type: forge.pki.oids.contentType, value: forge.pki.oids.data },
         { type: forge.pki.oids.messageDigest, value: messageDigest },
-        // node-forge expects a Date here at runtime, even though the
-        // bundled @types/node-forge declarations only allow string.
         {
           type: forge.pki.oids.signingTime,
           value: new Date() as unknown as string,
@@ -86,7 +84,7 @@ function bytesToBinaryString(bytes: Uint8Array): string {
 
 export function exportBundle(
   identity: CryptoIdentity,
-  signatures: SignatureRecord[],
+  signatures: import("./types").SignatureRecord[],
 ): Blob {
   const bundle = { identity, signatures };
   const json = JSON.stringify(bundle, null, 2);
@@ -95,7 +93,7 @@ export function exportBundle(
 
 export function importBundle(json: string): {
   identity: CryptoIdentity;
-  signatures: SignatureRecord[];
+  signatures: import("./types").SignatureRecord[];
 } {
   const parsed = JSON.parse(json);
   if (!parsed.identity || typeof parsed.identity.username !== "string") {
@@ -104,5 +102,8 @@ export function importBundle(json: string): {
   if (!Array.isArray(parsed.signatures)) {
     throw new Error("Invalid bundle: missing signatures");
   }
-  return parsed as { identity: CryptoIdentity; signatures: SignatureRecord[] };
+  return parsed as {
+    identity: CryptoIdentity;
+    signatures: import("./types").SignatureRecord[];
+  };
 }
