@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>PDF Signer</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   </head>
   <body>
     <header>
@@ -22,10 +23,6 @@
     </div>
 
     <div class="settings">
-      <label>
-        <input type="checkbox" id="cryptoToggle" />
-        Use digital signature
-      </label>
       <span id="identityLabel" class="muted"></span>
       <button id="manageSigsBtn">Signature vault</button>
       <button id="clearSelection" disabled>Clear selection</button>
@@ -92,6 +89,10 @@
           <label>
             <input type="checkbox" id="transparentBg" checked />
             Transparent background
+          </label>
+          <label>
+            <input type="checkbox" id="modalCryptoToggle" />
+            Digitally sign this signature
           </label>
         </div>
 

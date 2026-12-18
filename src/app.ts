@@ -1,7 +1,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { openPdf, renderPage, buildSignedPdf, toPdfRect } from "./pdf";
 import { SignatureModal } from "./signature-modal";
-import { downloadBlob, fitImage } from "./utils";
+import { downloadBlob, fitImage, generateId } from "./utils";
 import type { Placement, Rect } from "./types";
 
 interface Point {
@@ -19,6 +19,7 @@ interface DragState {
   anchor?: Point;
   handle?: Handle;
   offset?: Point;
+  placementId?: string;
 }
 
 const HANDLE_HIT = 10;
@@ -39,9 +40,6 @@ export class App {
   private downloadBtn = document.getElementById(
     "downloadBtn",
   ) as HTMLButtonElement;
-  private cryptoToggle = document.getElementById(
-    "cryptoToggle",
-  ) as HTMLInputElement;
   private manageSigsBtn = document.getElementById(
     "manageSigsBtn",
   ) as HTMLButtonElement;
@@ -70,9 +68,8 @@ export class App {
 
   private placements: Placement[] = [];
   private selection: Rect | null = null;
+  private selectedPlacementId: string | null = null;
   private drag: DragState | null = null;
-
-  private useCrypto = false;
 
   constructor() {
     this.bindEvents();
@@ -87,6 +84,7 @@ export class App {
 
     this.clearSelectionBtn.addEventListener("click", () => {
       this.selection = null;
+      this.selectedPlacementId = null;
       this.renderOverlay();
       this.updateUI();
     });
@@ -118,6 +116,7 @@ export class App {
         this.currentPage = 1;
         this.placements = [];
         this.selection = null;
+        this.selectedPlacementId = null;
 
         await this.renderCurrentPage();
         this.updateUI();
@@ -126,17 +125,13 @@ export class App {
         alert("Could not load PDF: " + (err.message || err));
       }
     });
-
-    this.cryptoToggle.addEventListener("change", () => {
-      this.useCrypto = this.cryptoToggle.checked;
-      this.updateIdentityLabel();
-    });
   }
 
   private async gotoPage(page: number) {
     if (!this.pdfDoc || page < 1 || page > this.numPages) return;
     this.currentPage = page;
     this.selection = null;
+    this.selectedPlacementId = null;
     await this.renderCurrentPage();
     this.updatePageButtons();
     this.updateUI();
@@ -167,37 +162,71 @@ export class App {
 
   private onPointerDown = (e: PointerEvent) => {
     if (!this.pageSize) return;
-
     const p = this.getOverlayPos(e);
 
-    if (this.selection) {
-      const handle = this.getHandleAt(p, this.selection);
-      if (handle) {
-        const anchor = this.getOppositeCorner(handle, this.selection);
-        this.drag = {
-          mode: "resize",
-          start: p,
-          originalRect: { ...this.selection },
-          handle,
-          anchor,
-        };
-        return;
+    // Resize handle of a selected placement
+    if (this.selectedPlacementId) {
+      const placement = this.placements.find(
+        (pl) => pl.id === this.selectedPlacementId,
+      );
+      if (placement && placement.page === this.currentPage) {
+        const handle = this.getHandleAt(p, placement.rect);
+        if (handle) {
+          const anchor = this.getOppositeCorner(handle, placement.rect);
+          this.drag = {
+            mode: "resize",
+            start: p,
+            originalRect: { ...placement.rect },
+            handle,
+            anchor,
+            placementId: placement.id,
+          };
+          return;
+        }
       }
+    }
 
-      if (this.pointInRect(p, this.selection)) {
+    // Move a selected placement
+    if (this.selectedPlacementId) {
+      const placement = this.placements.find(
+        (pl) => pl.id === this.selectedPlacementId,
+      );
+      if (
+        placement &&
+        placement.page === this.currentPage &&
+        this.pointInRect(p, placement.rect)
+      ) {
         this.drag = {
           mode: "move",
           start: p,
-          originalRect: { ...this.selection },
+          originalRect: { ...placement.rect },
           offset: {
-            x: p.x - this.selection.x,
-            y: p.y - this.selection.y,
+            x: p.x - placement.rect.x,
+            y: p.y - placement.rect.y,
           },
+          placementId: placement.id,
         };
         return;
       }
     }
 
+    // Select an existing placement
+    const clickedPlacement = [...this.placements]
+      .reverse()
+      .find(
+        (pl) => pl.page === this.currentPage && this.pointInRect(p, pl.rect),
+      );
+
+    if (clickedPlacement) {
+      this.selectedPlacementId = clickedPlacement.id;
+      this.selection = null;
+      this.renderOverlay();
+      this.updateUI();
+      return;
+    }
+
+    // Start drawing a new signature area
+    this.selectedPlacementId = null;
     this.drag = {
       mode: "create",
       start: p,
@@ -220,33 +249,48 @@ export class App {
 
     if (this.drag.mode === "create") {
       this.selection = this.rectFromPoints(this.drag.start, p);
-    } else if (this.drag.mode === "resize" && this.drag.anchor) {
-      this.selection = this.rectFromPoints(this.drag.anchor, p);
-    } else if (this.drag.mode === "move" && this.drag.offset) {
-      this.selection = {
-        x: p.x - this.drag.offset.x,
-        y: p.y - this.drag.offset.y,
-        w: this.drag.originalRect.w,
-        h: this.drag.originalRect.h,
-      };
+      this.selection = this.clampRect(this.selection);
+    } else if (
+      this.drag.mode === "resize" &&
+      this.drag.anchor &&
+      this.drag.placementId
+    ) {
+      const placement = this.placements.find(
+        (pl) => pl.id === this.drag!.placementId,
+      );
+      if (placement) {
+        placement.rect =
+          this.clampRect(this.rectFromPoints(this.drag.anchor, p)) ??
+          placement.rect;
+      }
+    } else if (
+      this.drag.mode === "move" &&
+      this.drag.offset &&
+      this.drag.placementId
+    ) {
+      const placement = this.placements.find(
+        (pl) => pl.id === this.drag!.placementId,
+      );
+      if (placement) {
+        placement.rect =
+          this.clampRect({
+            x: p.x - this.drag.offset.x,
+            y: p.y - this.drag.offset.y,
+            w: this.drag.originalRect.w,
+            h: this.drag.originalRect.h,
+          }) ?? placement.rect;
+      }
     }
 
-    this.selection = this.clampRect(this.selection);
     this.renderOverlay();
   };
 
-  private onPointerUp = (e: PointerEvent) => {
+  private onPointerUp = () => {
     if (!this.drag) return;
 
-    const p = this.getOverlayPos(e);
     const mode = this.drag.mode;
-    const start = this.drag.start;
+    const placementId = this.drag.placementId;
     this.drag = null;
-
-    if (mode === "move" && this.distance(start, p) < 5) {
-      this.openSignModal();
-      return;
-    }
 
     if (mode === "create") {
       if (this.selection && this.selection.w > 10 && this.selection.h > 10) {
@@ -254,6 +298,17 @@ export class App {
       } else {
         this.selection = null;
         this.renderOverlay();
+      }
+    } else if (placementId && this.pageSize) {
+      const placement = this.placements.find((pl) => pl.id === placementId);
+      if (placement) {
+        placement.pdfRect = toPdfRect(
+          placement.rect,
+          this.pageSize.pdfW,
+          this.pageSize.pdfH,
+          this.pageSize.canvasW,
+          this.pageSize.canvasH,
+        );
       }
     }
 
@@ -331,35 +386,53 @@ export class App {
     );
   }
 
-  private distance(a: Point, b: Point): number {
-    return Math.hypot(a.x - b.x, a.y - b.y);
-  }
-
   private updateCursor(p: Point) {
-    if (!this.selection) {
-      this.overlayCanvas.style.cursor = "crosshair";
-      return;
+    if (this.selectedPlacementId) {
+      const placement = this.placements.find(
+        (pl) => pl.id === this.selectedPlacementId,
+      );
+      if (placement && placement.page === this.currentPage) {
+        if (this.getHandleAt(p, placement.rect)) {
+          this.overlayCanvas.style.cursor = "nwse-resize";
+          return;
+        }
+        if (this.pointInRect(p, placement.rect)) {
+          this.overlayCanvas.style.cursor = "move";
+          return;
+        }
+      }
     }
 
-    if (this.getHandleAt(p, this.selection)) {
-      this.overlayCanvas.style.cursor = "nwse-resize";
-      return;
-    }
-
-    if (this.pointInRect(p, this.selection)) {
-      this.overlayCanvas.style.cursor = "move";
-      return;
+    if (this.selection) {
+      if (this.getHandleAt(p, this.selection)) {
+        this.overlayCanvas.style.cursor = "nwse-resize";
+        return;
+      }
+      if (this.pointInRect(p, this.selection)) {
+        this.overlayCanvas.style.cursor = "move";
+        return;
+      }
     }
 
     this.overlayCanvas.style.cursor = "crosshair";
   }
 
-  private drawSelection(ctx: CanvasRenderingContext2D, rect: Rect) {
+  private drawSelection(
+    ctx: CanvasRenderingContext2D,
+    rect: Rect,
+    dashed = false,
+  ) {
     ctx.fillStyle = "rgba(96, 165, 250, 0.2)";
     ctx.strokeStyle = "#60a5fa";
     ctx.lineWidth = 2;
+    if (dashed) {
+      ctx.setLineDash([6, 4]);
+    } else {
+      ctx.setLineDash([]);
+    }
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
     ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.setLineDash([]);
   }
 
   private drawHandles(ctx: CanvasRenderingContext2D, rect: Rect) {
@@ -390,7 +463,26 @@ export class App {
     )) {
       const img = new Image();
       img.onload = () => {
-        ctx.drawImage(img, pl.rect.x, pl.rect.y, pl.rect.w, pl.rect.h);
+        const fit = fitImage(
+          img.naturalWidth,
+          img.naturalHeight,
+          pl.rect.w,
+          pl.rect.h,
+        );
+        const drawX = pl.rect.x + fit.x;
+        const drawY = pl.rect.y + fit.y;
+        ctx.drawImage(img, drawX, drawY, fit.w, fit.h);
+        if (pl.crypto) {
+          this.drawCryptoLabel(
+            ctx,
+            pl.rect,
+            drawX,
+            drawY,
+            fit.w,
+            fit.h,
+            this.modal.getIdentity()?.username ?? "",
+          );
+        }
       };
       img.src = pl.dataUrl;
     }
@@ -399,36 +491,57 @@ export class App {
       this.drawSelection(ctx, this.selection);
       this.drawHandles(ctx, this.selection);
     }
+
+    if (this.selectedPlacementId) {
+      const placement = this.placements.find(
+        (pl) => pl.id === this.selectedPlacementId,
+      );
+      if (placement && placement.page === this.currentPage) {
+        this.drawSelection(ctx, placement.rect, true);
+        this.drawHandles(ctx, placement.rect);
+      }
+    }
+  }
+
+  private drawCryptoLabel(
+    ctx: CanvasRenderingContext2D,
+    rect: Rect,
+    imgX: number,
+    _imgY: number,
+    imgW: number,
+    _imgH: number,
+    username: string,
+  ) {
+    const date = new Date().toLocaleDateString();
+    const margin = 4;
+    const fontSize = Math.min(14, Math.max(8, rect.h / 4));
+    const lineHeight = fontSize * 1.25;
+    const textX = imgX + imgW + margin;
+    const topY = rect.y + margin;
+
+    ctx.font = `${fontSize}px sans-serif`;
+    ctx.textBaseline = "top";
+    ctx.fillStyle = "#000";
+
+    const lines = ["Digitally signed by", username, `Date: ${date}`];
+    lines.forEach((line, i) => {
+      ctx.fillText(line, textX, topY + i * lineHeight);
+    });
   }
 
   private async openSignModal() {
     if (!this.selection || !this.pageSize) return;
 
-    if (this.useCrypto && !this.modal.getIdentity()) {
-      alert(
-        "Create or import a digital identity via Signature vault before using a digital signature.",
-      );
-      return;
-    }
-
     const aspectRatio = this.selection.w / this.selection.h;
-    const dataUrl = await this.modal.requestSignature(aspectRatio);
-    if (dataUrl) {
-      this.placeSignature(dataUrl);
+    const result = await this.modal.requestSignature(aspectRatio);
+    if (result) {
+      this.placeSignature(result.dataUrl, result.useCrypto);
       this.updateIdentityLabel();
     }
   }
 
-  private placeSignature(dataUrl: string) {
+  private placeSignature(dataUrl: string, useCrypto: boolean) {
     if (!this.selection || !this.pageSize || !this.pdfBytes) return;
-
-    const pdfRect = toPdfRect(
-      this.selection,
-      this.pageSize.pdfW,
-      this.pageSize.pdfH,
-      this.pageSize.canvasW,
-      this.pageSize.canvasH,
-    );
 
     const img = new Image();
     img.onload = () => {
@@ -438,17 +551,25 @@ export class App {
         this.selection!.w,
         this.selection!.h,
       );
+      const rect: Rect = {
+        x: this.selection!.x + fit.x,
+        y: this.selection!.y + fit.y,
+        w: fit.w,
+        h: fit.h,
+      };
       this.placements.push({
+        id: generateId(),
         page: this.currentPage,
         dataUrl,
-        rect: {
-          x: this.selection!.x + fit.x,
-          y: this.selection!.y + fit.y,
-          w: fit.w,
-          h: fit.h,
-        },
-        pdfRect,
-        crypto: this.useCrypto,
+        rect,
+        pdfRect: toPdfRect(
+          rect,
+          this.pageSize!.pdfW,
+          this.pageSize!.pdfH,
+          this.pageSize!.canvasW,
+          this.pageSize!.canvasH,
+        ),
+        crypto: useCrypto,
       });
 
       this.selection = null;
@@ -481,7 +602,8 @@ export class App {
   }
 
   private updateUI() {
-    this.clearSelectionBtn.disabled = !this.selection;
+    this.clearSelectionBtn.disabled =
+      !this.selection && !this.selectedPlacementId;
     this.signBtn.disabled = !this.selection;
     this.downloadBtn.disabled = this.placements.length === 0;
   }
@@ -495,14 +617,11 @@ export class App {
     const identity = this.modal.getIdentity();
     this.identityLabel.classList.remove("warning");
 
-    if (this.useCrypto && identity) {
-      this.identityLabel.textContent = `Signing as ${identity.username}`;
-    } else if (this.useCrypto && !identity) {
-      this.identityLabel.textContent =
-        "No identity — create one in Signature vault";
-      this.identityLabel.classList.add("warning");
+    if (identity) {
+      this.identityLabel.textContent = `Identity: ${identity.username}`;
     } else {
-      this.identityLabel.textContent = "";
+      this.identityLabel.textContent = "No digital identity loaded";
+      this.identityLabel.classList.add("warning");
     }
   }
 }

@@ -6,6 +6,7 @@ export interface Rect {
 }
 
 export interface Placement {
+  id: string;
   page: number;
   dataUrl: string;
   rect: Rect;

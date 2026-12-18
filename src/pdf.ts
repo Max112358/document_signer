@@ -114,11 +114,11 @@ export async function buildSignedPdf(
       const fontSize = Math.min(12, Math.max(8, (rect.h - margin * 2) / 3));
       const lineHeight = fontSize * 1.2;
       const textX = imageX + fit.w + margin * 2;
-      const topY = rect.y + rect.h - margin;
+      const topY = rect.y + rect.h - margin - fontSize;
 
       libPdf.getPage(pageIndex).drawText("Digitally signed by", {
         x: textX,
-        y: topY - lineHeight * 2,
+        y: topY,
         size: fontSize,
         font,
         color: rgb(0, 0, 0),
@@ -132,7 +132,7 @@ export async function buildSignedPdf(
       });
       libPdf.getPage(pageIndex).drawText(`Date: ${date.toLocaleDateString()}`, {
         x: textX,
-        y: topY,
+        y: topY - lineHeight * 2,
         size: fontSize,
         font,
         color: rgb(0, 0, 0),

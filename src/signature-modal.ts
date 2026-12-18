@@ -5,6 +5,11 @@ import forge from "node-forge";
 
 type Tab = "draw" | "type" | "saved" | "identity";
 
+export interface SignatureResult {
+  dataUrl: string;
+  useCrypto: boolean;
+}
+
 export class SignatureModal {
   private el = document.getElementById("sigModal")!;
   private tabs = this.el.querySelectorAll<HTMLButtonElement>(".tab");
@@ -44,6 +49,9 @@ export class SignatureModal {
   private transparentCheckbox = document.getElementById(
     "transparentBg",
   ) as HTMLInputElement;
+  private useCryptoCheckbox = document.getElementById(
+    "modalCryptoToggle",
+  ) as HTMLInputElement;
 
   private identityStatus = document.getElementById("identityStatus")!;
   private identityNameInput = document.getElementById(
@@ -66,7 +74,8 @@ export class SignatureModal {
   private identity: CryptoIdentity | null = null;
   private selectedId: string | null = null;
   private activeTab: Tab = "draw";
-  private pendingResolve: ((dataUrl: string | null) => void) | null = null;
+  private pendingResolve: ((result: SignatureResult | null) => void) | null =
+    null;
   private drawing = false;
   private aspectRatio = 3;
 
@@ -86,7 +95,7 @@ export class SignatureModal {
     return this.signatures;
   }
 
-  async requestSignature(aspectRatio = 3): Promise<string | null> {
+  async requestSignature(aspectRatio = 3): Promise<SignatureResult | null> {
     this.aspectRatio = Math.max(0.2, Math.min(5, aspectRatio));
     this.selectedId = null;
     this.setActiveTab("draw");
@@ -107,9 +116,9 @@ export class SignatureModal {
     this.el.classList.remove("open");
   }
 
-  private resolve(dataUrl: string | null) {
+  private resolve(result: SignatureResult | null) {
     if (this.pendingResolve) {
-      this.pendingResolve(dataUrl);
+      this.pendingResolve(result);
       this.pendingResolve = null;
     }
     this.hide();
@@ -167,10 +176,6 @@ export class SignatureModal {
   private clearCanvas(canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d")!;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!this.transparentCheckbox.checked) {
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-    }
   }
 
   private bindDraw() {
@@ -248,13 +253,36 @@ export class SignatureModal {
   }
 
   private activeSignatureDataUrl(): string | null {
-    if (this.activeTab === "draw") {
-      return this.isDrawEmpty() ? null : this.drawCanvas.toDataURL("image/png");
-    }
-    this.renderTypePreview();
-    return this.typeInput.value.trim()
-      ? this.typeCanvas.toDataURL("image/png")
-      : null;
+    const canvas =
+      this.activeTab === "draw" ? this.drawCanvas : this.typeCanvas;
+
+    if (this.activeTab === "draw" && this.isDrawEmpty()) return null;
+    if (this.activeTab === "type" && !this.typeInput.value.trim()) return null;
+
+    return canvas.toDataURL("image/png");
+  }
+
+  private loadImage(dataUrl: string): Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = dataUrl;
+    });
+  }
+
+  private async finalizeDataUrl(dataUrl: string): Promise<string> {
+    if (this.transparentCheckbox.checked) return dataUrl;
+
+    const img = await this.loadImage(dataUrl);
+    const temp = document.createElement("canvas");
+    temp.width = img.naturalWidth;
+    temp.height = img.naturalHeight;
+    const ctx = temp.getContext("2d")!;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, temp.width, temp.height);
+    ctx.drawImage(img, 0, 0);
+    return temp.toDataURL("image/png");
   }
 
   private isDrawEmpty(): boolean {
@@ -286,7 +314,7 @@ export class SignatureModal {
     this.setActiveTab("saved");
   }
 
-  private useSignature() {
+  private async useSignature() {
     let url: string | null = null;
 
     if (this.selectedId) {
@@ -303,7 +331,15 @@ export class SignatureModal {
       return;
     }
 
-    this.resolve(url);
+    const useCrypto = this.useCryptoCheckbox.checked;
+    if (useCrypto && !this.identity) {
+      alert(
+        "Create or import a digital identity in the Identity tab before using digital signing.",
+      );
+      return;
+    }
+
+    this.resolve({ dataUrl: await this.finalizeDataUrl(url), useCrypto });
   }
 
   private renderSavedList() {
