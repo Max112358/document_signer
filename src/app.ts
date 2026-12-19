@@ -40,6 +40,8 @@ export class App {
   private downloadBtn = document.getElementById(
     "downloadBtn",
   ) as HTMLButtonElement;
+  private lockBtn = document.getElementById("lockBtn") as HTMLButtonElement;
+  private lockStatus = document.getElementById("lockStatus") as HTMLSpanElement;
   private manageSigsBtn = document.getElementById(
     "manageSigsBtn",
   ) as HTMLButtonElement;
@@ -71,6 +73,9 @@ export class App {
   private selectedPlacementId: string | null = null;
   private drag: DragState | null = null;
 
+  private isLocked = false;
+  private signedBytes: Uint8Array | null = null;
+
   constructor() {
     this.bindEvents();
     this.updateUI();
@@ -83,18 +88,15 @@ export class App {
     window.addEventListener("pointerup", this.onPointerUp);
     this.overlayCanvas.addEventListener("dblclick", this.onDoubleClick);
 
-    this.clearSelectionBtn.addEventListener("click", () => {
-      this.selection = null;
-      this.selectedPlacementId = null;
-      this.renderOverlay();
-      this.updateUI();
-    });
+    this.clearSelectionBtn.addEventListener("click", () => this.clear());
 
     this.signBtn.addEventListener("click", () => this.openSignModal());
     this.manageSigsBtn.addEventListener("click", async () => {
       await this.modal.requestSignature();
       this.updateIdentityLabel();
     });
+
+    this.lockBtn.addEventListener("click", () => this.lock());
 
     this.downloadBtn.addEventListener("click", () => this.download());
 
@@ -115,9 +117,7 @@ export class App {
         this.pdfBytes = doc.bytes;
         this.numPages = doc.numPages;
         this.currentPage = 1;
-        this.placements = [];
-        this.selection = null;
-        this.selectedPlacementId = null;
+        this.clear();
 
         await this.renderCurrentPage();
         this.updateUI();
@@ -162,10 +162,9 @@ export class App {
   }
 
   private onPointerDown = (e: PointerEvent) => {
-    if (!this.pageSize) return;
+    if (!this.pageSize || this.isLocked) return;
     const p = this.getOverlayPos(e);
 
-    // Resize handle of a selected placement
     if (this.selectedPlacementId) {
       const placement = this.placements.find(
         (pl) => pl.id === this.selectedPlacementId,
@@ -187,7 +186,6 @@ export class App {
       }
     }
 
-    // Move a selected placement
     if (this.selectedPlacementId) {
       const placement = this.placements.find(
         (pl) => pl.id === this.selectedPlacementId,
@@ -211,7 +209,6 @@ export class App {
       }
     }
 
-    // Select an existing placement
     const clickedPlacement = [...this.placements]
       .reverse()
       .find(
@@ -226,7 +223,6 @@ export class App {
       return;
     }
 
-    // Start drawing a new signature area
     this.selectedPlacementId = null;
     this.drag = {
       mode: "create",
@@ -249,8 +245,7 @@ export class App {
     e.preventDefault();
 
     if (this.drag.mode === "create") {
-      this.selection = this.rectFromPoints(this.drag.start, p);
-      this.selection = this.clampRect(this.selection);
+      this.selection = this.clampRect(this.rectFromPoints(this.drag.start, p));
     } else if (
       this.drag.mode === "resize" &&
       this.drag.anchor &&
@@ -317,7 +312,7 @@ export class App {
   };
 
   private onDoubleClick = async (e: MouseEvent) => {
-    if (!this.pageSize) return;
+    if (!this.pageSize || this.isLocked) return;
     const p = this.getOverlayPos(e);
     const placement = [...this.placements]
       .reverse()
@@ -333,6 +328,51 @@ export class App {
       await this.editSignature(placement);
     }
   };
+
+  private clear() {
+    this.placements = [];
+    this.selection = null;
+    this.selectedPlacementId = null;
+    this.isLocked = false;
+    this.signedBytes = null;
+    this.renderOverlay();
+    this.updateUI();
+  }
+
+  private async lock() {
+    if (this.isLocked || this.placements.length === 0 || !this.pdfBytes) return;
+
+    if (this.hasCrypto()) {
+      const identity = this.modal.getIdentity();
+      if (!identity) {
+        alert(
+          "Create or import a digital identity in the Signature vault before locking a digital signature.",
+        );
+        return;
+      }
+
+      try {
+        this.signedBytes = await buildSignedPdf(
+          this.pdfBytes,
+          this.placements,
+          identity,
+        );
+      } catch (err: any) {
+        alert("Could not create signed PDF: " + (err.message || err));
+        return;
+      }
+    }
+
+    this.isLocked = true;
+    this.selection = null;
+    this.selectedPlacementId = null;
+    this.renderOverlay();
+    this.updateUI();
+  }
+
+  private hasCrypto(): boolean {
+    return this.placements.some((p) => p.crypto);
+  }
 
   private rectFromPoints(a: Point, b: Point): Rect {
     return {
@@ -406,6 +446,11 @@ export class App {
   }
 
   private updateCursor(p: Point) {
+    if (this.isLocked) {
+      this.overlayCanvas.style.cursor = "default";
+      return;
+    }
+
     if (this.selectedPlacementId) {
       const placement = this.placements.find(
         (pl) => pl.id === this.selectedPlacementId,
@@ -511,7 +556,7 @@ export class App {
       this.drawHandles(ctx, this.selection);
     }
 
-    if (this.selectedPlacementId) {
+    if (this.selectedPlacementId && !this.isLocked) {
       const placement = this.placements.find(
         (pl) => pl.id === this.selectedPlacementId,
       );
@@ -560,7 +605,7 @@ export class App {
   }
 
   private async editSignature(placement: Placement) {
-    if (!this.pageSize) return;
+    if (!this.pageSize || this.isLocked) return;
 
     const result = await this.modal.requestSignature(
       placement.rect.w / placement.rect.h,
@@ -639,32 +684,59 @@ export class App {
   }
 
   private async download() {
-    if (!this.pdfBytes || this.placements.length === 0) return;
+    if ((!this.pdfBytes || this.placements.length === 0) && !this.signedBytes) {
+      return;
+    }
 
     try {
+      if (this.hasCrypto() && !this.isLocked) {
+        await this.lock();
+      }
+      if (this.isLocked && this.signedBytes) {
+        this.savePdf(this.signedBytes);
+        return;
+      }
+
       const bytes = await buildSignedPdf(
-        this.pdfBytes,
+        this.pdfBytes!,
         this.placements,
         this.modal.getIdentity(),
       );
-
-      const buffer = bytes.buffer.slice(
-        bytes.byteOffset,
-        bytes.byteOffset + bytes.byteLength,
-      ) as ArrayBuffer;
-
-      const blob = new Blob([buffer], { type: "application/pdf" });
-      downloadBlob(blob, "signed.pdf");
+      this.savePdf(bytes);
     } catch (err: any) {
       alert("Could not build PDF: " + (err.message || err));
     }
   }
 
+  private savePdf(bytes: Uint8Array) {
+    const buffer = bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength,
+    ) as ArrayBuffer;
+    const blob = new Blob([buffer], { type: "application/pdf" });
+    downloadBlob(blob, "signed.pdf");
+  }
+
   private updateUI() {
-    this.clearSelectionBtn.disabled =
-      !this.selection && !this.selectedPlacementId;
-    this.signBtn.disabled = !this.selection;
-    this.downloadBtn.disabled = this.placements.length === 0;
+    const hasPlacements = this.placements.length > 0;
+
+    this.clearSelectionBtn.disabled = false;
+    this.clearSelectionBtn.textContent = this.isLocked
+      ? "Clear signatures"
+      : "Clear selection";
+
+    this.signBtn.disabled = this.isLocked || !this.selection;
+    this.lockBtn.disabled = this.isLocked || !hasPlacements || !this.pdfBytes;
+
+    this.lockBtn.textContent = this.isLocked ? "Locked" : "Lock & finalize";
+
+    this.lockStatus.textContent = this.isLocked
+      ? this.hasCrypto()
+        ? "Locked — digital signature sealed"
+        : "Locked — signatures frozen"
+      : "";
+
+    this.downloadBtn.disabled = !hasPlacements || !this.pdfBytes;
   }
 
   private updatePageButtons() {

@@ -78,6 +78,7 @@ export async function buildSignedPdf(
   const imageCache = new Map<string, any>();
 
   const hasCrypto = placements.some((p) => p.crypto);
+  const firstCrypto = placements.find((p) => p.crypto);
   const date = new Date();
   const font = await libPdf.embedStandardFont(StandardFonts.Helvetica);
 
@@ -156,8 +157,9 @@ export async function buildSignedPdf(
         "A digital identity is required for cryptographic signing.",
       );
     }
-    const cryptoPage = placements.find((p) => p.crypto)!.page - 1;
-    return signPdf(visualBytes, identity, cryptoPage);
+    const cryptoPage = firstCrypto!.page - 1;
+    const widgetRect = firstCrypto!.pdfRect;
+    return signPdf(visualBytes, identity, cryptoPage, widgetRect);
   }
 
   return visualBytes;
@@ -167,16 +169,16 @@ async function signPdf(
   visualBytes: Uint8Array,
   identity: CryptoIdentity,
   pageIndex: number,
+  widgetRect: Rect,
 ): Promise<Uint8Array> {
   const signer = createPdfSigner(identity);
-  const template = await getByteRangeTemplate();
 
   let reserve = 4096;
   const maxReserve = 65536;
 
   while (true) {
     const doc = await PDFDocument.load(visualBytes);
-    addSignatureField(doc, identity, pageIndex, reserve);
+    addSignatureField(doc, identity, pageIndex, reserve, widgetRect);
 
     const placeholderBytes = await doc.save({ useObjectStreams: false });
     const contentsPos = findContentsPlaceholder(placeholderBytes, reserve);
@@ -192,7 +194,7 @@ async function signPdf(
       placeholderBytes.length - end,
     ];
 
-    const patched = patchByteRange(placeholderBytes, ranges, template);
+    const patched = patchByteRange(placeholderBytes, ranges);
 
     const dataToSign = concatUint8Arrays(
       patched.slice(0, start),
@@ -210,61 +212,6 @@ async function signPdf(
 
     return insertSignedContents(patched, start, end, signature, reserve);
   }
-}
-
-async function getByteRangeTemplate(): Promise<string> {
-  const doc = await PDFDocument.create();
-  const ctx = doc.context;
-
-  const sigDict = PDFDict.withContext(ctx);
-  sigDict.set(PDFName.of("Type"), PDFName.of("Sig"));
-  sigDict.set(PDFName.of("Filter"), PDFName.of("Adobe.PPKLite"));
-  sigDict.set(PDFName.of("SubFilter"), PDFName.of("adbe.pkcs7.detached"));
-  sigDict.set(PDFName.of("ByteRange"), byteRangePlaceholder(ctx));
-  sigDict.set(PDFName.of("Contents"), PDFHexString.of("00"));
-  const sigRef = ctx.register(sigDict);
-
-  const widget = PDFDict.withContext(ctx);
-  widget.set(PDFName.of("Type"), PDFName.of("Annot"));
-  widget.set(PDFName.of("Subtype"), PDFName.of("Widget"));
-  widget.set(PDFName.of("FT"), PDFName.of("Sig"));
-  widget.set(PDFName.of("T"), PDFString.of("TemplateSig"));
-  const rect = PDFArray.withContext(ctx);
-  rect.push(PDFNumber.of(0));
-  rect.push(PDFNumber.of(0));
-  rect.push(PDFNumber.of(0));
-  rect.push(PDFNumber.of(0));
-  widget.set(PDFName.of("Rect"), rect);
-  widget.set(PDFName.of("V"), sigRef);
-  widget.set(PDFName.of("F"), PDFNumber.of(2));
-  const widgetRef = ctx.register(widget);
-
-  const fields = PDFArray.withContext(ctx);
-  fields.push(widgetRef);
-  const acroForm = PDFDict.withContext(ctx);
-  acroForm.set(PDFName.of("Fields"), fields);
-  acroForm.set(PDFName.of("SigFlags"), PDFNumber.of(3));
-  const acroRef = ctx.register(acroForm);
-
-  doc.catalog.set(PDFName.of("AcroForm"), acroRef);
-
-  const page = doc.addPage();
-  let annots = page.node.lookupMaybe(PDFName.of("Annots"), PDFArray);
-  if (!annots) {
-    annots = PDFArray.withContext(ctx);
-    page.node.set(PDFName.of("Annots"), annots);
-  }
-  annots.push(widgetRef);
-
-  const bytes = await doc.save({ useObjectStreams: false });
-  const text = latin1Decode(bytes);
-  const start = text.indexOf("/ByteRange");
-  const open = text.indexOf("[", start);
-  const close = text.indexOf("]", open);
-  if (start === -1 || open === -1 || close === -1) {
-    throw new Error("Unable to determine ByteRange placeholder format.");
-  }
-  return text.slice(start, close + 1);
 }
 
 function byteRangePlaceholder(ctx: any): PDFArray {
@@ -286,6 +233,7 @@ function addSignatureField(
   identity: CryptoIdentity,
   pageIndex: number,
   reserve: number,
+  widgetRect: Rect,
 ): void {
   const ctx = pdf.context;
   const catalog = pdf.catalog;
@@ -327,10 +275,10 @@ function addSignatureField(
   widget.set(PDFName.of("T"), PDFString.of("Signature1"));
 
   const rect = PDFArray.withContext(ctx);
-  rect.push(PDFNumber.of(0));
-  rect.push(PDFNumber.of(0));
-  rect.push(PDFNumber.of(0));
-  rect.push(PDFNumber.of(0));
+  rect.push(PDFNumber.of(widgetRect.x));
+  rect.push(PDFNumber.of(widgetRect.y));
+  rect.push(PDFNumber.of(widgetRect.x + widgetRect.w));
+  rect.push(PDFNumber.of(widgetRect.y + widgetRect.h));
   widget.set(PDFName.of("Rect"), rect);
   widget.set(PDFName.of("F"), PDFNumber.of(2));
 
@@ -368,13 +316,21 @@ function formatPdfDate(d: Date): string {
 function patchByteRange(
   bytes: Uint8Array,
   ranges: [number, number, number, number],
-  template: string,
 ): Uint8Array {
-  const needle = encodeAscii(template);
-  const idx = indexOfBytes(bytes, needle);
-  if (idx < 0)
+  const text = latin1Decode(bytes);
+  const prefix = "/ByteRange [";
+  const idx = text.indexOf(prefix);
+  if (idx < 0) {
     throw new Error("ByteRange placeholder not found in PDF output.");
+  }
 
+  const openIdx = idx + prefix.length - 1;
+  const closeIdx = text.indexOf("]", openIdx);
+  if (closeIdx < 0) {
+    throw new Error("ByteRange close bracket not found.");
+  }
+
+  const template = text.slice(idx, closeIdx + 1);
   let replacement = template;
   for (const r of ranges) {
     replacement = replacement.replace("9999999999", pad10(r));
