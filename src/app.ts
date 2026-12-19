@@ -81,6 +81,7 @@ export class App {
     this.overlayCanvas.addEventListener("pointerdown", this.onPointerDown);
     this.overlayCanvas.addEventListener("pointermove", this.onPointerMove);
     window.addEventListener("pointerup", this.onPointerUp);
+    this.overlayCanvas.addEventListener("dblclick", this.onDoubleClick);
 
     this.clearSelectionBtn.addEventListener("click", () => {
       this.selection = null;
@@ -152,7 +153,7 @@ export class App {
     this.renderOverlay();
   }
 
-  private getOverlayPos(e: PointerEvent): Point {
+  private getOverlayPos(e: { clientX: number; clientY: number }): Point {
     const rect = this.overlayCanvas.getBoundingClientRect();
     return {
       x: (e.clientX - rect.left) * (this.overlayCanvas.width / rect.width),
@@ -313,6 +314,24 @@ export class App {
     }
 
     this.updateUI();
+  };
+
+  private onDoubleClick = async (e: MouseEvent) => {
+    if (!this.pageSize) return;
+    const p = this.getOverlayPos(e);
+    const placement = [...this.placements]
+      .reverse()
+      .find(
+        (pl) => pl.page === this.currentPage && this.pointInRect(p, pl.rect),
+      );
+
+    if (placement) {
+      this.selectedPlacementId = placement.id;
+      this.selection = null;
+      this.renderOverlay();
+      this.updateUI();
+      await this.editSignature(placement);
+    }
   };
 
   private rectFromPoints(a: Point, b: Point): Rect {
@@ -537,6 +556,46 @@ export class App {
     if (result) {
       this.placeSignature(result.dataUrl, result.useCrypto);
       this.updateIdentityLabel();
+    }
+  }
+
+  private async editSignature(placement: Placement) {
+    if (!this.pageSize) return;
+
+    const result = await this.modal.requestSignature(
+      placement.rect.w / placement.rect.h,
+      { dataUrl: placement.dataUrl, useCrypto: placement.crypto },
+    );
+
+    if (result) {
+      const img = new Image();
+      img.onload = () => {
+        const fit = fitImage(
+          img.naturalWidth,
+          img.naturalHeight,
+          placement.rect.w,
+          placement.rect.h,
+        );
+
+        placement.dataUrl = result.dataUrl;
+        placement.crypto = result.useCrypto;
+        placement.rect = {
+          x: placement.rect.x + fit.x,
+          y: placement.rect.y + fit.y,
+          w: fit.w,
+          h: fit.h,
+        };
+        placement.pdfRect = toPdfRect(
+          placement.rect,
+          this.pageSize!.pdfW,
+          this.pageSize!.pdfH,
+          this.pageSize!.canvasW,
+          this.pageSize!.canvasH,
+        );
+
+        this.renderOverlay();
+      };
+      img.src = result.dataUrl;
     }
   }
 

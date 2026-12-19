@@ -1,4 +1,4 @@
-import { downloadBlob, generateId, readFileText } from "./utils";
+import { downloadBlob, fitImage, generateId, readFileText } from "./utils";
 import { exportBundle, generateIdentity, importBundle } from "./crypto";
 import type { CryptoIdentity, SignatureRecord } from "./types";
 import forge from "node-forge";
@@ -95,11 +95,22 @@ export class SignatureModal {
     return this.signatures;
   }
 
-  async requestSignature(aspectRatio = 3): Promise<SignatureResult | null> {
+  async requestSignature(
+    aspectRatio = 3,
+    preload?: { dataUrl: string; useCrypto: boolean },
+  ): Promise<SignatureResult | null> {
     this.aspectRatio = Math.max(0.2, Math.min(5, aspectRatio));
     this.selectedId = null;
     this.setActiveTab("draw");
     this.resetCanvases();
+
+    if (preload) {
+      this.useCryptoCheckbox.checked = preload.useCrypto;
+      await this.drawImageToCanvas(preload.dataUrl, this.drawCanvas);
+    } else {
+      this.useCryptoCheckbox.checked = false;
+    }
+
     this.renderSavedList();
     this.renderIdentity();
     this.show();
@@ -176,6 +187,19 @@ export class SignatureModal {
   private clearCanvas(canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d")!;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  private async drawImageToCanvas(dataUrl: string, canvas: HTMLCanvasElement) {
+    const img = await this.loadImage(dataUrl);
+    const ctx = canvas.getContext("2d")!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const fit = fitImage(
+      img.naturalWidth,
+      img.naturalHeight,
+      canvas.width,
+      canvas.height,
+    );
+    ctx.drawImage(img, fit.x, fit.y, fit.w, fit.h);
   }
 
   private bindDraw() {
